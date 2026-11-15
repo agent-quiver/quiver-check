@@ -55,6 +55,28 @@
         "type": "string"
       }
     },
+    "media": {
+      "description": "Images for people browsing packs (a website or catalogue), never served to agents. Paths are inside the pack, under media/; the check validates type, dimensions and size.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "icon": {
+          "description": "Square. SVG, or PNG of at least 256 x 256 px; at most 64 KiB.",
+          "type": "string",
+          "pattern": "^media/[A-Za-z0-9._/-]+\\.(svg|png)$"
+        },
+        "banner": {
+          "description": "1200 x 630 px. PNG, JPEG or WebP; at most 512 KiB.",
+          "type": "string",
+          "pattern": "^media/[A-Za-z0-9._/-]+\\.(png|jpe?g|webp)$"
+        },
+        "accent": {
+          "description": "One colour for the pack's card border and buttons, as #rrggbb.",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    },
     "requires": {
       "description": "Connectors and capabilities the artifacts need. Never a grant.",
       "type": "array",

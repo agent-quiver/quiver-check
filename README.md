@@ -15,6 +15,8 @@ pack's CI runs on every change, and Quiver runs again before it serves a release
   fenced block; standard §2) names a skill of this pack, and every Markdown link stays inside its artifact.
 - Budgets: a card within 40 tokens, a main document within 2,000 (a token is four characters).
 - Valid frontmatter in every Markdown file.
+- Media (standard 1.1): the `icon` and `banner` are files under `media/`, of an allowed type read from their bytes,
+  within their dimensions and size; an SVG icon is square and holds no script or outside reference.
 - With a release tag: the tag is `vX.Y.Z`, equals `version`, and its CHANGELOG entry is dated.
 - Optional: names the pack must not carry (`--forbid-names FILE`).
 - In CI: the git history, with gitleaks.

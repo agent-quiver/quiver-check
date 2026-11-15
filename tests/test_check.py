@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import struct
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -323,3 +324,118 @@ def test_the_command_refuses_a_missing_directory(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         main([str(tmp_path / "nope")])
     assert exc.value.code == 2
+
+
+# --- media (standard §3, since 1.1): images under media/, typed by their bytes, sized and safe ---------------
+
+
+def png(w: int, h: int, pad: int = 0) -> bytes:
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + struct.pack(">II", w, h)
+        + b"\x08\x06\0\0\0"
+        + b"\0" * pad
+    )
+
+
+def jpeg(w: int, h: int) -> bytes:
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\0" + b"\0" * 9
+    sof = b"\xff\xc0" + struct.pack(">HBHH", 17, 8, h, w) + b"\x03" + b"\0" * 9
+    return b"\xff\xd8" + app0 + sof + b"\xff\xd9"
+
+
+def webp(w: int, h: int) -> bytes:
+    vp8x = b"VP8X" + struct.pack("<I", 10) + b"\0\0\0\0" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little")
+    return b"RIFF" + struct.pack("<I", 4 + len(vp8x)) + b"WEBP" + vp8x
+
+
+SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="url(#g)"/></svg>'
+)
+
+
+def media(root: Path, files: dict[str, bytes], **fields: str) -> list[str]:
+    for name, data in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+    with_pack(root, media=fields)
+    return errors(root)
+
+
+def test_good_media_pass(pack: Path) -> None:
+    files = {"media/icon.svg": SVG, "media/icon.png": png(256, 256), "media/banner.jpg": jpeg(1200, 630)}
+    assert media(pack, files, icon="media/icon.svg", banner="media/banner.jpg", accent="#3b6fd9") == []
+    assert media(pack, {}, icon="media/icon.png", banner="media/banner.jpg") == []
+    assert media(pack, {"media/c.webp": webp(1200, 630)}, banner="media/c.webp") == []
+    with_pack(pack)
+    assert errors(pack) == []  # media is optional
+
+
+@pytest.mark.parametrize(
+    ("files", "fields", "error"),
+    [
+        ({"media/i.png": png(256, 200)}, {"icon": "media/i.png"}, "is 256 x 200 px; an icon is square"),
+        ({"media/i.png": png(128, 128)}, {"icon": "media/i.png"}, "at least 256 px"),
+        ({"media/c.png": png(1200, 600)}, {"banner": "media/c.png"}, "a banner is 1200 x 630 px"),
+        ({"media/i.png": jpeg(256, 256)}, {"icon": "media/i.png"}, "is jpeg; icon takes png, svg"),
+        ({"media/c.png": b"not an image"}, {"banner": "media/c.png"}, "is not an image"),
+        ({"media/i.png": png(256, 256, 65 * 1024)}, {"icon": "media/i.png"}, "over 64 KiB"),
+        ({}, {"icon": "media/none.png"}, "not a file under media/"),
+        ({"media/i.svg": SVG.replace(b"<circle", b"<script>x</script><circle")}, {"icon": "media/i.svg"}, "scripts"),
+        ({"media/i.svg": SVG.replace(b"<circle", b'<circle onclick="x()"')}, {"icon": "media/i.svg"}, "scripts"),
+        ({"media/i.svg": SVG.replace(b"url(#g)", b"url(https://t.example/p)")}, {"icon": "media/i.svg"}, "outside"),
+        (
+            {"media/i.svg": SVG.replace(b"<circle", b'<image href="https://t.example/p"/><circle')},
+            {"icon": "media/i.svg"},
+            "outside",
+        ),
+        ({"media/i.svg": SVG.replace(b"0 0 24 24", b"0 0 24 12")}, {"icon": "media/i.svg"}, "square viewBox"),
+    ],
+)
+def test_bad_media_fail(pack: Path, files: dict[str, bytes], fields: dict[str, str], error: str) -> None:
+    found = media(pack, files, **fields)
+    assert any(error in e for e in found), found
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"icon": "https://t.example/i.png"}, "media/icon"),
+        ({"icon": "../outside.png"}, "media/icon"),
+        ({"banner": "media/b.svg"}, "media/banner"),
+        ({"accent": "blue"}, "media/accent"),
+        ({"cover": "media/c.png"}, "Additional properties"),
+    ],
+)
+def test_the_schema_holds_media_to_its_shape(pack: Path, fields: dict[str, str], error: str) -> None:
+    with_pack(pack, media=fields)
+    assert any(error in e for e in errors(pack)), errors(pack)
+
+
+def test_a_symlink_out_of_media_fails(pack: Path, tmp_path: Path) -> None:
+    secret = tmp_path / "secret.png"
+    secret.write_bytes(png(256, 256))
+    (pack / "media").mkdir()
+    (pack / "media" / "i.png").symlink_to(secret)
+    with_pack(pack, media={"icon": "media/i.png"})
+    assert any("not a file under media/" in e for e in errors(pack))
+
+
+def test_formats_are_read_from_bytes() -> None:
+    assert qc.image_format(png(1, 1)) == "png"
+    assert qc.image_format(jpeg(1, 1)) == "jpeg"
+    assert qc.image_format(webp(1, 1)) == "webp"
+    assert qc.image_format(b'<?xml version="1.0"?>\n<svg/>') == "svg"
+    assert qc.image_format(b"<html>") is None
+
+
+@pytest.mark.parametrize(
+    ("accent", "ok"), [("#3b6fd9", True), ("#000000", True), ("#ffd700", False), ("#ffffff", False)]
+)
+def test_an_accent_needs_contrast_with_white_text(pack: Path, accent: str, ok: bool) -> None:
+    found = media(pack, {}, accent=accent)
+    assert (found == []) is ok, found
+    if not ok:
+        assert "choose a darker colour" in found[0]

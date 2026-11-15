@@ -1,7 +1,7 @@
 # Written by scripts/sync_schemas.sh; do not edit.
 source: https://github.com/agent-quiver/pack-standard
-ref: ec61657
-commit: ec61657717215482edff4a9065f19fbd7221ded0
+ref: 9c35889
+commit: 9c35889f158b9d3be03740288510bf9a9bcb8383
 sha256:
-  pack.schema.json: b62039052734a6ffc41e6c335e2603779084b91b8fd0c0e4f21b890d3dbf728c
+  pack.schema.json: 393a5e5ef2cf2cbf3ecfda44a146415cd569e9c34ca7b7e215a78b846a33e6f0
   manifest.schema.json: 8c83f14c059a9ca604c8e3aa32bda6abe39d079180eeadcd1480d96df07ce967

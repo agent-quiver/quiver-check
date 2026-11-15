@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import struct
 from dataclasses import dataclass, field
 from importlib import resources
 from typing import TYPE_CHECKING, Any
@@ -347,6 +348,133 @@ def forbidden_name_errors(pack: Pack, names: Iterable[str]) -> list[str]:
     return errors
 
 
+# Pack media (standard §3, since 1.1): kind -> (formats allowed, largest size in bytes).
+MEDIA_RULES = {
+    "icon": (frozenset({"svg", "png"}), 64 * 1024),
+    "banner": (frozenset({"png", "jpeg", "webp"}), 512 * 1024),
+}
+ICON_MIN_PX = 256
+BANNER_PX = (1200, 630)
+# What an SVG must not hold: scripts, event handlers, or references to anything outside the file.
+SVG_UNSAFE = re.compile(
+    r"<\s*script|<\s*foreignObject|\son[a-z]+\s*=|(?:xlink:)?href\s*=\s*[\"'](?!#)|url\(\s*[\"']?(?!#)|@import",
+    re.IGNORECASE,
+)
+ACCENT_MIN_CONTRAST = 3.0  # white text on an accent button: WCAG 2.2's minimum for large text and UI components
+
+
+def contrast_with_white(accent: str) -> float:
+    """WCAG 2.2 contrast ratio of `#rrggbb` against white, from 1 (white) to 21 (black)."""
+
+    def linear(channel: str) -> float:
+        c = int(channel, 16) / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (linear(accent[i : i + 2]) for i in (1, 3, 5))
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+
+
+SVG_VIEWBOX = re.compile(r"viewBox\s*=\s*[\"']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*[\"']")
+
+
+def image_format(head: bytes) -> str | None:
+    """The image format from a file's first bytes, never its name."""
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    text = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if text.startswith((b"<svg", b"<?xml")) and b"<svg" in head.lower():
+        return "svg"
+    return None
+
+
+def raster_size(data: bytes, fmt: str) -> tuple[int, int] | None:
+    """Width and height of a PNG, JPEG or WebP, read from its header; None when the header is not understood."""
+    try:
+        if fmt == "png":
+            w, h = struct.unpack(">II", data[16:24])
+            return int(w), int(h)
+        if fmt == "webp":
+            chunk = data[12:16]
+            if chunk == b"VP8 ":
+                w, h = struct.unpack("<HH", data[26:30])
+                return w & 0x3FFF, h & 0x3FFF
+            if chunk == b"VP8L":
+                b = data[21:25]
+                return 1 + (((b[1] & 0x3F) << 8) | b[0]), 1 + (
+                    ((b[3] & 0xF) << 10) | (b[2] << 2) | ((b[1] & 0xC0) >> 6)
+                )
+            if chunk == b"VP8X":
+                return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+            return None
+        if fmt == "jpeg":
+            i = 2
+            while i + 9 < len(data):
+                if data[i] != 0xFF:
+                    return None
+                marker, length = data[i + 1], struct.unpack(">H", data[i + 2 : i + 4])[0]
+                if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                    h, w = struct.unpack(">HH", data[i + 5 : i + 9])
+                    return int(w), int(h)
+                i += 2 + length
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+def media_errors(pack: Pack) -> list[str]:
+    """Each image the pack manifest's `media` names: inside media/, a file, its type, dimensions and size."""
+    path = pack.root / "quiver-pack.yaml"
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    media = loaded.get("media") if isinstance(loaded, dict) else None
+    if not isinstance(media, dict):
+        return []  # absent, or the schema reports it
+    errors: list[str] = []
+    accent = media.get("accent")
+    if isinstance(accent, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", accent):
+        ratio = contrast_with_white(accent)
+        if ratio < ACCENT_MIN_CONTRAST:
+            errors.append(
+                f"quiver-pack.yaml: media/accent {accent}: white text on it has contrast {ratio:.1f}:1, "
+                f"under {ACCENT_MIN_CONTRAST:.0f}:1; choose a darker colour"
+            )
+    for kind, (formats, max_bytes) in MEDIA_RULES.items():
+        rel = media.get(kind)
+        if not isinstance(rel, str):
+            continue
+        where = f"quiver-pack.yaml: media/{kind} {rel}"
+        file = (pack.root / rel).resolve()
+        if (pack.root / "media").resolve() not in file.parents or not file.is_file() or (pack.root / rel).is_symlink():
+            errors.append(f"{where}: not a file under media/")
+            continue
+        data = file.read_bytes()
+        fmt = image_format(data[:512])
+        if fmt not in formats:
+            errors.append(f"{where}: is {fmt or 'not an image'}; {kind} takes {', '.join(sorted(formats))}")
+            continue
+        if len(data) > max_bytes:
+            errors.append(f"{where}: is {len(data) // 1024} KiB, over {max_bytes // 1024} KiB")
+        if fmt == "svg":
+            text = data.decode("utf-8", errors="replace")
+            if SVG_UNSAFE.search(text):
+                errors.append(f"{where}: an SVG may not hold scripts, event handlers or outside references")
+            box = SVG_VIEWBOX.search(text)
+            if box is None or float(box.group(1)) != float(box.group(2)):
+                errors.append(f"{where}: an SVG icon needs a square viewBox")
+            continue
+        size = raster_size(data, fmt)
+        if size is None:
+            errors.append(f"{where}: its dimensions cannot be read")
+        elif kind == "icon" and (size[0] != size[1] or size[0] < ICON_MIN_PX):
+            errors.append(f"{where}: is {size[0]} x {size[1]} px; an icon is square, at least {ICON_MIN_PX} px")
+        elif kind == "banner" and size != BANNER_PX:
+            errors.append(f"{where}: is {size[0]} x {size[1]} px; a banner is {BANNER_PX[0]} x {BANNER_PX[1]} px")
+    return errors
+
+
 def pack_errors(pack: Pack, tag: str | None) -> list[str]:
     """The pack manifest, the required files, the lock file, and with a release tag: version and changelog."""
     path = pack.root / "quiver-pack.yaml"
@@ -397,4 +525,5 @@ def check(
     errors += budget_errors(pack)
     errors += forbidden_name_errors(pack, forbidden_names)
     errors += frontmatter_errors(pack)
+    errors += media_errors(pack)
     return len(pack.manifests), errors
