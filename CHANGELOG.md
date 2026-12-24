@@ -5,7 +5,13 @@
 - Memories (standard 1.2, §2 "Memories"): `memory` is a kind, at home in `memories/<name>/`. A memory needs its
   `memory.md` (the entrypoint when the manifest names none) and keeps it within 600 tokens. The manifest's
   `memory` block is checked by the schema: required on a memory, refused on any other kind.
-- Schemas from `agent-quiver/pack-standard` at commit `5ad032a` (standard 1.2).
+- Superseding is symmetric: a memory named in `supersedes` is in the pack, is `deprecated` or `retired`, and
+  names the new one in `lifecycle.replaced_by`. Authority does not escalate: only a memory the user decided
+  supersedes one the user decided.
+- A published fact past its `review_by` is a warning (`warnings()`, and `warning:` lines from the command); the
+  check does not fail on a date, so a tag checks the same on any day.
+- Schemas from `agent-quiver/pack-standard` at commit `5c7c576` (standard 1.2: `applies_to`, `for` on a
+  preference, `review_by` required on a fact).
 
 ## 0.1.0 (unreleased)
 

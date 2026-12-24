@@ -6,6 +6,7 @@ An empty list means the pack passes. Nothing here writes, fetches or executes pa
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import math
 import re
@@ -488,6 +489,63 @@ def media_errors(pack: Pack) -> list[str]:
     return errors
 
 
+def mapping(data: dict[str, Any], key: str) -> dict[str, Any]:
+    """``data[key]`` when it is a mapping, else an empty one; the schema reports the wrong shape."""
+    value = data.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def memories(pack: Pack) -> dict[str, tuple[Path, dict[str, Any]]]:
+    """The pack's memories by id, with their manifest paths."""
+    return {str(d.get("id")): (p, d) for p, d in pack.manifests.items() if d.get("kind") == "memory"}
+
+
+def memory_errors(pack: Pack) -> list[str]:
+    """Superseding is symmetric and authority does not escalate (standard §2 "Memories")."""
+    errors: list[str] = []
+    mems = memories(pack)
+    for mid, (path, data) in mems.items():
+        block = mapping(data, "memory")
+        for old in block.get("supersedes") or []:
+            where = f"{pack.rel(path)}: supersedes {old}"
+            if old not in mems:
+                errors.append(f"{where}, which is not a memory in this pack")
+                continue
+            old_data = mems[old][1]
+            lifecycle = mapping(old_data, "lifecycle")
+            if lifecycle.get("status") not in ("deprecated", "retired"):
+                errors.append(f"{where}, which is still {lifecycle.get('status')}; make it deprecated or retired")
+            if lifecycle.get("replaced_by") != mid:
+                errors.append(f"{where}, whose lifecycle.replaced_by is not {mid}")
+            old_block = mapping(old_data, "memory")
+            if old_block.get("authority") == "user" and block.get("authority") != "user":
+                errors.append(f"{where}, which the user decided; only the user supersedes it")
+    return errors
+
+
+def memory_warnings(pack: Pack, today: dt.date | None = None) -> list[str]:
+    """Published facts past their review date. A warning, never an error: a tag checks the same on any day."""
+    today = today or dt.date.today()
+    found: list[str] = []
+    for path, data in memories(pack).values():
+        block = mapping(data, "memory")
+        lifecycle = mapping(data, "lifecycle")
+        if block.get("type") != "fact" or lifecycle.get("status") != "published":
+            continue
+        try:
+            due = dt.date.fromisoformat(str(block.get("review_by")))
+        except ValueError:
+            continue  # the schema reports a missing or malformed review_by
+        if due < today:
+            found.append(f"{pack.rel(path)}: a fact past its review_by {due.isoformat()}; check it again")
+    return found
+
+
+def warnings(root: Path, today: dt.date | None = None) -> list[str]:
+    """What the pack check reports without failing: today, overdue facts."""
+    return memory_warnings(Pack.load(root), today)
+
+
 def pack_errors(pack: Pack, tag: str | None) -> list[str]:
     """The pack manifest, the required files, the lock file, and with a release tag: version and changelog."""
     path = pack.root / "quiver-pack.yaml"
@@ -539,4 +597,5 @@ def check(
     errors += forbidden_name_errors(pack, forbidden_names)
     errors += frontmatter_errors(pack)
     errors += media_errors(pack)
+    errors += memory_errors(pack)
     return len(pack.manifests), errors

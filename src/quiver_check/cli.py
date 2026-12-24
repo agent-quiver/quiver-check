@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from quiver_check import __version__
-from quiver_check.check import check, read_names
+from quiver_check.check import check, read_names, warnings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     count, errors = check(root, a.tag or None, names)
     for message in errors:
         print(message)
+    for message in warnings(root):
+        print(f"warning: {message}")
     print(f"{count} artifact(s), {len(errors)} error(s)")
     return 1 if errors else 0
 

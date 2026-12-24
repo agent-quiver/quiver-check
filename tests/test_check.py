@@ -506,3 +506,58 @@ def test_a_memory_over_its_budget_fails(pack: Path) -> None:
 def test_the_memory_block_is_held_to_its_shape(pack: Path, change: dict[str, Any], path: str) -> None:
     add_memory(pack, "no-force-push", memory={**MEMORY_BLOCK, **change})
     assert any(f"memories/no-force-push/quiver.yaml: {path}:" in e for e in errors(pack))
+
+
+def test_a_fact_needs_a_review_date(pack: Path) -> None:
+    add_memory(pack, "layout", memory={**MEMORY_BLOCK, "type": "fact"})
+    assert any("memories/layout/quiver.yaml: memory: 'review_by' is a required property" in e for e in errors(pack))
+
+
+def test_only_a_preference_names_whose_it_is(pack: Path) -> None:
+    add_memory(pack, "plain", memory={**MEMORY_BLOCK, "type": "preference", "for": "pat"})
+    assert errors(pack) == []
+    add_memory(pack, "plain", memory={**MEMORY_BLOCK, "for": "pat"})
+    assert any("memories/plain/quiver.yaml: memory:" in e for e in errors(pack))
+
+
+def test_applies_to_names_where(pack: Path) -> None:
+    add_memory(pack, "push-main", memory={**MEMORY_BLOCK, "applies_to": ["web/site"]})
+    assert errors(pack) == []
+
+
+def supersede(pack: Path, old_status: str = "retired", replaced_by: str | None = "new", **new_block: Any) -> None:
+    lifecycle = {"status": old_status, **({"replaced_by": replaced_by} if replaced_by else {})}
+    add_memory(pack, "old", lifecycle=lifecycle)
+    add_memory(pack, "new", memory={**MEMORY_BLOCK, "supersedes": ["old"], **new_block})
+
+
+def test_a_symmetric_supersession_passes(pack: Path) -> None:
+    supersede(pack)
+    assert errors(pack) == []
+
+
+@pytest.mark.parametrize(
+    ("kw", "error"),
+    [
+        ({"old_status": "published"}, "supersedes old, which is still published; make it deprecated or retired"),
+        ({"replaced_by": None}, "supersedes old, whose lifecycle.replaced_by is not new"),
+        ({"authority": "orchestrator"}, "supersedes old, which the user decided; only the user supersedes it"),
+    ],
+)
+def test_a_broken_supersession_fails(pack: Path, kw: dict[str, Any], error: str) -> None:
+    supersede(pack, **kw)
+    assert errors(pack) == [f"memories/new/quiver.yaml: {error}"]
+
+
+def test_a_superseded_id_must_be_a_memory_here(pack: Path) -> None:
+    add_memory(pack, "new", memory={**MEMORY_BLOCK, "supersedes": ["gone"]})
+    assert errors(pack) == ["memories/new/quiver.yaml: supersedes gone, which is not a memory in this pack"]
+
+
+def test_an_overdue_fact_warns_and_does_not_fail(pack: Path) -> None:
+    add_memory(pack, "layout", memory={**MEMORY_BLOCK, "type": "fact", "review_by": "2027-01-31"})
+    assert errors(pack) == []
+    assert qc.warnings(pack, qc.dt.date(2027, 1, 31)) == []
+    assert qc.warnings(pack, qc.dt.date(2027, 2, 1)) == [
+        "memories/layout/quiver.yaml: a fact past its review_by 2027-01-31; check it again"
+    ]

@@ -10,6 +10,9 @@ pack's CI runs on every change, and Quiver runs again before it serves a release
 - Each artifact's `quiver.yaml` against the artifact schema; unique ids; each artifact in its kind's directory
   (`skills/`, `resources/`, `workflows/`, `tools/`, `agent_profiles/`, `memories/`), named after its id with dots as
   hyphens. A memory needs its `memory.md`, within 600 tokens.
+- Memories: a memory it supersedes is in the pack, `deprecated` or `retired`, and names it in
+  `lifecycle.replaced_by`; only a memory the user decided supersedes one the user decided. A published fact past
+  its `review_by` is printed as a `warning:` line and does not fail the check.
 - A skill's `SKILL.md`: `name` equals the directory, a `description` is present.
 - Dependencies between artifacts: each exists, is served, is in range, needs nothing undeclared; no cycles.
 - References: every skill reference (`` `/name` `` as its own code span, or a line starting with `/name` in a
