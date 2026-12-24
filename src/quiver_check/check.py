@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 CHARS_PER_TOKEN = 4
 CARD_BUDGET = 40
 MAIN_BUDGET = 2_000
+# A memory holds one ruling or lesson (standard §2 "Memories"); a longer text is a resource.
+MEMORY_BUDGET = 600
 
 KIND_DIRS = {
     "skill": "skills",
@@ -32,7 +34,10 @@ KIND_DIRS = {
     "workflow": "workflows",
     "tool": "tools",
     "agent_profile": "agent_profiles",
+    "memory": "memories",
 }
+# The entrypoint a kind has when its manifest names none.
+DEFAULT_ENTRY = {"skill": "SKILL.md", "memory": "memory.md"}
 SERVED_STATUSES = frozenset({"published", "deprecated"})
 UNSERVED_DIRS = frozenset({"__pycache__", ".git", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 RELEASE_TAG = re.compile(r"^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$")
@@ -207,11 +212,14 @@ def manifest_errors(pack: Pack) -> list[str]:
         if aid in ids:
             errors.append(f"{rel}: duplicate id {aid} (also in {ids[aid]})")
         ids[aid] = rel
-        if data.get("kind") != "skill":
+        kind = data.get("kind")
+        if kind not in DEFAULT_ENTRY:
             continue
-        entry = path.parent / str(data.get("entrypoint", "SKILL.md"))
+        entry = path.parent / str(data.get("entrypoint") or DEFAULT_ENTRY[str(kind)])
         if not entry.is_file():
             errors.append(f"{rel}: missing {entry.name}")
+            continue
+        if kind != "skill":
             continue
         fm = frontmatter(entry.read_text(encoding="utf-8"))
         want = aid.replace(".", "-")
@@ -307,12 +315,17 @@ def budget_errors(pack: Pack) -> list[str]:
         card = data.get("card")
         if isinstance(card, str) and tokens(card) > CARD_BUDGET:
             errors.append(f"{pack.rel(path)}: card is {tokens(card)} tokens, over the {CARD_BUDGET} budget")
-        entry = str(data.get("entrypoint") or ("SKILL.md" if data.get("kind") == "skill" else ""))
+        entry = str(data.get("entrypoint") or DEFAULT_ENTRY.get(str(data.get("kind")), ""))
         main = path.parent / entry
         if not entry or not main.is_file():
             continue  # a missing entrypoint is reported by manifest_errors
         size = tokens(served_body(entry, main.read_text(encoding="utf-8")))
-        if size > MAIN_BUDGET:
+        if data.get("kind") == "memory" and size > MEMORY_BUDGET:
+            errors.append(
+                f"{pack.rel(main)}: memory is {size} tokens, over the {MEMORY_BUDGET} budget; "
+                "a memory holds one ruling or lesson, a longer text is a resource"
+            )
+        elif size > MAIN_BUDGET:
             errors.append(
                 f"{pack.rel(main)}: main document is {size} tokens, over the {MAIN_BUDGET} budget; "
                 "keep every step and MUST, move explanation to a supporting file"

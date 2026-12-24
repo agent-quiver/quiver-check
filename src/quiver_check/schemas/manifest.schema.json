@@ -26,7 +26,8 @@
         "tool",
         "workflow",
         "resource",
-        "agent_profile"
+        "agent_profile",
+        "memory"
       ]
     },
     "version": {
@@ -232,6 +233,62 @@
         "type": "string"
       }
     },
+    "memory": {
+      "description": "Memories: who the memory binds, on whose authority, and when. Required when kind is memory, refused otherwise. Added in pack standard 1.2.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "binds",
+        "authority",
+        "decided"
+      ],
+      "properties": {
+        "type": {
+          "description": "ruling: a decision by an authority; lesson: learned from an incident; preference: how a person wants to be worked with; fact: current state that can go stale; reference: a pointer to an outside resource.",
+          "enum": [
+            "ruling",
+            "lesson",
+            "preference",
+            "fact",
+            "reference"
+          ]
+        },
+        "binds": {
+          "description": "The roles the memory binds, as the pack names them, or all.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        "authority": {
+          "description": "Who decided it: user, or a role.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "decided": {
+          "type": "string",
+          "format": "date"
+        },
+        "review_by": {
+          "description": "The date by which the memory must be checked again; expected on a fact.",
+          "type": "string",
+          "format": "date"
+        },
+        "supersedes": {
+          "description": "Ids of the memories this one replaces.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$"
+          }
+        }
+      }
+    },
     "entrypoint": {
       "description": "Relative path of the main file (default SKILL.md for skills).",
       "type": "string"
@@ -340,6 +397,27 @@
         "required": [
           "steps"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "memory"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "memory"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "memory"
+          ]
+        }
       }
     }
   ]

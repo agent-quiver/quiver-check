@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- Memories (standard 1.2, §2 "Memories"): `memory` is a kind, at home in `memories/<name>/`. A memory needs its
+  `memory.md` (the entrypoint when the manifest names none) and keeps it within 600 tokens. The manifest's
+  `memory` block is checked by the schema: required on a memory, refused on any other kind.
+- Schemas from `agent-quiver/pack-standard` at commit `5ad032a` (standard 1.2).
+
 ## 0.1.0 (unreleased)
 
 - The pack check, extracted from Quiver's `quiver.py check --pack`: the pack manifest, required files, layout,

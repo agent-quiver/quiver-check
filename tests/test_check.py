@@ -439,3 +439,70 @@ def test_an_accent_needs_contrast_with_white_text(pack: Path, accent: str, ok: b
     assert (found == []) is ok, found
     if not ok:
         assert "choose a darker colour" in found[0]
+
+
+# --- memories (standard §2 "Memories") ---------------------------------------------
+
+MEMORY_BLOCK = {"type": "ruling", "binds": ["all"], "authority": "user", "decided": "2026-12-24"}
+
+
+MEMORY_BODY = "A ruling.\n\n**Why:** x.\n\n**How to apply:** y.\n"
+
+
+def add_memory(root: Path, name: str, body: str = MEMORY_BODY, **fields: Any) -> Path:
+    d = root / "memories" / name
+    data = {**SKILL, "id": name, "kind": "memory", "title": name.title(), "memory": MEMORY_BLOCK, **fields}
+    write_manifest(d / "quiver.yaml", data)
+    (d / "memory.md").write_text(body)
+    return d
+
+
+def test_a_memory_passes(pack: Path) -> None:
+    add_memory(pack, "no-force-push")
+    assert errors(pack) == []
+
+
+def test_a_memory_needs_its_memory_block(pack: Path) -> None:
+    d = add_memory(pack, "no-force-push")
+    data = yaml.safe_load((d / "quiver.yaml").read_text())
+    del data["memory"]
+    write_manifest(d / "quiver.yaml", data)
+    assert any("'memory' is a required property" in e for e in errors(pack))
+
+
+def test_a_memory_block_is_refused_on_another_kind(pack: Path) -> None:
+    write_manifest(pack / "skills" / "alpha" / "quiver.yaml", {**SKILL, "memory": MEMORY_BLOCK})
+    assert any("skills/alpha/quiver.yaml" in e and "should not be valid" in e for e in errors(pack))
+
+
+def test_a_memory_needs_memory_md(pack: Path) -> None:
+    d = add_memory(pack, "no-force-push")
+    (d / "memory.md").unlink()
+    assert errors(pack) == ["memories/no-force-push/quiver.yaml: missing memory.md"]
+
+
+def test_a_memory_lives_in_memories(pack: Path) -> None:
+    d = add_memory(pack, "no-force-push")
+    d.rename(pack / "resources")
+    assert any("a memory belongs in memories/<name>/quiver.yaml" in e for e in errors(pack))
+
+
+def test_a_memory_over_its_budget_fails(pack: Path) -> None:
+    add_memory(pack, "no-force-push", body="x" * 2_401)
+    assert errors(pack) == [
+        "memories/no-force-push/memory.md: memory is 601 tokens, over the 600 budget; "
+        "a memory holds one ruling or lesson, a longer text is a resource"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "path"),
+    [
+        ({"type": "opinion"}, "memory/type"),
+        ({"binds": []}, "memory/binds"),
+        ({"authority": "The User"}, "memory/authority"),
+    ],
+)
+def test_the_memory_block_is_held_to_its_shape(pack: Path, change: dict[str, Any], path: str) -> None:
+    add_memory(pack, "no-force-push", memory={**MEMORY_BLOCK, **change})
+    assert any(f"memories/no-force-push/quiver.yaml: {path}:" in e for e in errors(pack))
