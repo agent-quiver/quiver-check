@@ -19,7 +19,9 @@ spec:
 ---
 quiver-check:
   stage: $[[ inputs.stage ]]
-  image: ghcr.io/astral-sh/uv:0.10.4-python3.12-bookworm-slim
+  image:
+    name: ghcr.io/astral-sh/uv:0.10.4-python3.12-trixie-slim  # bookworm-slim is not published for 0.10.4
+    entrypoint: [""]
   interruptible: true
   retry:
     max: 2

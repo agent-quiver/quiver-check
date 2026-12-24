@@ -2,6 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
+- The GitLab template's check job uses `uv:0.10.4-python3.12-trixie-slim`; the `bookworm-slim` tag it named is not
+  published, so the job could never start.
+
 - Memories (standard 1.2, §2 "Memories"): `memory` is a kind, at home in `memories/<name>/`. A memory needs its
   `memory.md` (the entrypoint when the manifest names none) and keeps it within 600 tokens. The manifest's
   `memory` block is checked by the schema: required on a memory, refused on any other kind.
